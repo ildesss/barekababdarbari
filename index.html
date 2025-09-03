@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Kababiko — منوی آنلاین رستوران کبابی</title>
+
+  <!-- فونت فارسی -->
+  <link href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v34.1.0/dist/font-face.css" rel="stylesheet" />
+  <style>
+    body { font-family: 'Vazirmatn', system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; }
+    /* کره‌شکن کوچک: برای افکت‌های نرم */
+    .glass { background: linear-gradient(135deg, rgba(255,255,255,0.75), rgba(255,255,255,0.6)); backdrop-filter: blur(6px); }
+  </style>
+
+  <!-- Tailwind از CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    // تنظیم رنگ‌ها و فونت Tailwind
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            'kblack': '#0b0b0b',
+            'kred': '#d93f3f',
+            'kred-soft': '#faeaea'
+          },
+          fontFamily: {
+            sans: ['Vazirmatn', 'ui-sans-serif', 'system-ui']
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- React + ReactDOM + Babel (برای فایل HTML مستقل) -->
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <!-- آیکون‌های ساده (SVG inline هم هست) -->
+  <style>
+    /* برای خطاهای input */
+    .input-error { box-shadow: 0 0 0 3px rgba(217,63,63,0.08); border-color: #d93f3f; }
+    /* transition helper */
+    .soft-trans { transition: all 220ms cubic-bezier(.2,.9,.2,1); }
+  </style>
+</head>
+<body class="bg-zinc-50 text-zinc-900 antialiased">
+
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    /* ---------- Helpers ---------- */
+    const formatPrice = (n) => {
+      if (!n && n !== 0) return '';
+      return n.toLocaleString('fa-IR') + ' تومان';
+    };
+    const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
+
+    /* ---------- داده اولیه (قابل ویرایش در Admin) ---------- */
+    const DEFAULT_MENU = [
+      { id: uid(), name: "کباب کوبیده دوبل", category: "کباب‌ها", price: 490000, desc: "دو سیخ خوش‌طعمی از گوشت تازه روی زغال", img: "https://images.unsplash.com/photo-1604908176840-b14e3aaf60d2?q=80&w=1200&auto=format&fit=crop", featured: true },
+      { id: uid(), name: "جوجه زعفرانی", category: "کباب‌ها", price: 520000, desc: "مرغ مزه‌دار شده با زعفران و کره", img: "https://images.unsplash.com/photo-1498654896293-37aacf113fd9?q=80&w=1200&auto=format&fit=crop", featured: true },
+      { id: uid(), name: "کباب برگ ویژه", category: "کباب‌ها", price: 890000, desc: "برگ گوساله نرم و آبدار، سرو روی زغال", img: "https://images.unsplash.com/photo-1516684732162-798a0062be99?q=80&w=1200&auto=format&fit=crop", featured: false },
+      { id: uid(), name: "سالاد شیرازی", category: "پیش‌غذا", price: 120000, desc: "خیار، گوجه، پیاز و چاشنی مخصوص", img: "https://images.unsplash.com/photo-1568158879084-2c31bc54b9e2?q=80&w=1200&auto=format&fit=crop" },
+      { id: uid(), name: "سوپ روز", category: "پیش‌غذا", price: 110000, desc: "سوپ گرم و خانگی با مواد فصل", img: "https://images.unsplash.com/photo-1547592166-23ac45744acd?q=80&w=1200&auto=format&fit=crop" },
+      { id: uid(), name: "دوغ سنتی", category: "نوشیدنی", price: 60000, desc: "دوغ محلی خنک", img: "https://images.unsplash.com/photo-1541976076758-347942db1970?q=80&w=1200&auto=format&fit=crop" },
+      { id: uid(), name: "نوشابه قوطی", category: "نوشیدنی", price: 50000, desc: "انواع نوشابه‌ها", img: "https://images.unsplash.com/photo-1626200652019-3f6caa1b2d06?q=80&w=1200&auto=format&fit=crop" },
+      { id: uid(), name: "بستنی زعفرانی", category: "دسر", price: 130000, desc: "بستنی سنتی با خلال پسته", img: "https://images.unsplash.com/photo-1625944520142-5dfefb9a9e35?q=80&w=1200&auto=format&fit=crop" },
+    ];
+
+    const CATEGORIES = ["کباب‌ها", "پیش‌غذا", "نوشیدنی", "دسر"];
+
+    /* ---------- LocalStorage helpers ---------- */
+    const load = (key, fallback) => {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch (e) { return fallback; }
+    };
+    const save = (key, value) => {
+      try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+    };
+
+    /* ---------- Small UI icons ---------- */
+    const IconCart = ({className=""}) => (
+      <svg className={className} width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M3 3h2l1 11h11l1-7H8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/><circle cx="10" cy="20" r="1" fill="currentColor"/><circle cx="18" cy="20" r="1" fill="currentColor"/></svg>
+    );
+    const IconClose = ({className=""}) => (<svg className={className} width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M18 6L6 18M6 6l12 12" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>);
+
+    /* ---------- Components ---------- */
+
+    function Topbar({ onOpenCart, cartCount }) {
+      return (
+        <header className="fixed top-0 left-0 right-0 z-50">
+          <div className="mx-auto max-w-6xl px-4 py-3 flex items-center justify-between glass rounded-b-xl shadow-md">
+            <div className="flex items-center gap-3">
+              <div className="h-11 w-11 rounded-2xl bg-red-600 text-white flex items-center justify-center text-lg font-bold shadow">🍢</div>
+              <div className="text-lg font-extrabold">Kababiko</div>
+              <nav className="hidden md:flex items-center gap-4 text-sm text-zinc-600">
+                <a href="#menu" className="hover:text-red-600">منو</a>
+                <a href="#about" className="hover:text-red-600">درباره ما</a>
+                <a href="#contact" className="hover:text-red-600">تماس</a>
+              </nav>
+            </div>
+            <div className="flex items-center gap-3">
+              <button onClick={onOpenCart} className="relative inline-flex items-center gap-2 rounded-full bg-kblack text-white px-3 py-2 text-sm soft-trans hover:scale-[.99]">
+                <IconCart />
+                <span className="text-sm">سبد خرید</span>
+                <span className="ml-2 inline-flex h-6 w-6 items-center justify-center rounded-full bg-kred text-white text-xs">{cartCount}</span>
+              </button>
+            </div>
+          </div>
+        </header>
+      );
+    }
+
+    function Hero({ slogans, onViewMenu }) {
+      const [index, setIndex] = useState(0);
+      useEffect(() => {
+        const t = setInterval(()=> setIndex(i => (i+1)%slogans.length), 4200);
+        return ()=> clearInterval(t);
+      }, []);
+      return (
+        <section className="pt-24">
+          <div className="relative">
+            <div className="h-96 md:h-[520px] w-full overflow-hidden rounded-b-3xl">
+              <img src="https://images.unsplash.com/photo-1517244683847-7456b63c5969?q=80&w=1600&auto=format&fit=crop" alt="kebab" className="w-full h-full object-cover brightness-[.55]"/>
+            </div>
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+              <div className="max-w-4xl text-center text-white px-4">
+                <h1 className="text-4xl md:text-6xl font-extrabold drop-shadow-md">کبابیکو — تجربه‌ی طعم زغالی</h1>
+                <p className="mt-4 text-lg md:text-2xl soft-trans h-12 flex items-center justify-center">
+                  <span className="inline-block opacity-90 px-3 py-1 rounded-lg bg-black/30">{slogans[index]}</span>
+                </p>
+                <div className="mt-6 flex items-center justify-center gap-3 pointer-events-auto">
+                  <button onClick={onViewMenu} className="bg-red-600 text-white rounded-full px-6 py-3 font-semibold soft-trans hover:scale-[.99]">مشاهده منو</button>
+                  <a href="#about" className="bg-white/90 text-kblack rounded-full px-5 py-3 font-medium soft-trans hover:bg-white">چرا ما؟</a>
+                </div>
+              </div>
+            </div>
+            <div className="absolute -bottom-8 left-0 right-0">
+              <div className="mx-auto max-w-6xl px-4">
+                <div className="bg-white rounded-2xl shadow-lg p-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className="h-12 w-12 rounded-xl bg-red-50 flex items-center justify-center">🔥</div>
+                    <div>
+                      <div className="text-sm font-bold">پخت روی زغال</div>
+                      <div className="text-xs text-zinc-500">طعم واقعی زغال</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <div className="h-12 w-12 rounded-xl bg-red-50 flex items-center justify-center">🥩</div>
+                    <div>
+                      <div className="text-sm font-bold">گوشت تازه</div>
+                      <div className="text-xs text-zinc-500">تأمین از بهترین منابع</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <div className="h-12 w-12 rounded-xl bg-red-50 flex items-center justify-center">⚡</div>
+                    <div>
+                      <div className="text-sm font-bold">ارسال سریع</div>
+                      <div className="text-xs text-zinc-500">پیک فوری در محدوده</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      );
+    }
+
+    function Featured({ items, onAdd }) {
+      const feats = items.filter(i => i.featured).slice(0,3);
+      if (!feats.length) return null;
+      return (
+        <section className="mx-auto max-w-6xl px-4 mt-14">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-2xl font-extrabold">پیشنهاد سرآشپز</h2>
+            <span className="text-sm text-zinc-500">طعم‌هایی که باید تجربه کنید</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6">
+            {feats.map(it => (
+              <article key={it.id} className="bg-white rounded-2xl overflow-hidden shadow-lg soft-trans hover:scale-[1.01]">
+                <div className="h-44 overflow-hidden">
+                  <img src={it.img} alt={it.name} className="w-full h-full object-cover" />
+                </div>
+                <div className="p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-bold">{it.name}</h3>
+                      <p className="text-xs text-zinc-500 mt-1 line-clamp-2">{it.desc}</p>
+                    </div>
+                    <div className="text-red-600 font-extrabold">{formatPrice(it.price)}</div>
+                  </div>
+                  <div className="mt-4 flex gap-3">
+                    <button onClick={() => onAdd(it)} className="flex-1 rounded-full bg-kblack text-white py-2 soft-trans hover:bg-zinc-800">افزودن به سبد</button>
+                    <button className="rounded-full border border-zinc-100 px-3 py-2 text-sm">جزئیات</button>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      );
+    }
+
+    function MenuGrid({ items, onAdd }) {
+      const [filter, setFilter] = useState("همه");
+      const cats = ["همه", ...CATEGORIES];
+      const filtered = items.filter(i => filter === "همه" ? true : i.category === filter);
+
+      return (
+        <section id="menu" className="mx-auto max-w-6xl px-4 py-12">
+          <div className="flex items-center justify-between mb-6">
+            <h2 className="text-2xl font-extrabold">منو</h2>
+            <div className="flex gap-2 items-center">
+              {cats.map(c => (
+                <button key={c} onClick={()=>setFilter(c)} className={`px-3 py-1 rounded-full text-sm ${filter===c ? 'bg-red-600 text-white' : 'bg-zinc-100 text-zinc-700'}`}>{c}</button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6">
+            {filtered.map(it => (
+              <div key={it.id} className="bg-white rounded-3xl overflow-hidden shadow-lg soft-trans hover:translate-y-[-6px]">
+                <div className="relative h-52">
+                  <img src={it.img} alt={it.name} className="w-full h-full object-cover" />
+                  <div className="absolute top-3 left-3 bg-white/90 rounded-full px-3 py-1 text-xs font-semibold">{it.category}</div>
+                </div>
+                <div className="p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-bold">{it.name}</h3>
+                      <p className="text-xs text-zinc-500 line-clamp-2 mt-1">{it.desc}</p>
+                    </div>
+                    <div className="text-red-600 font-bold text-sm">{formatPrice(it.price)}</div>
+                  </div>
+                  <div className="mt-4 flex items-center gap-3">
+                    <button onClick={()=>onAdd(it)} className="ml-auto inline-flex items-center gap-2 bg-kblack text-white px-4 py-2 rounded-full soft-trans hover:bg-zinc-900">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M3 3h2l1 11h11l1-7H8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                      افزودن
+                    </button>
+                    <button className="rounded-full border border-zinc-100 px-3 py-2 text-sm">مشاهده</button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      );
+    }
+
+    function DrawerCart({ open, onClose, cart, inc, dec, remove }) {
+      const total = cart.reduce((s,i)=>s + i.price * i.qty, 0);
+      return (
+        <aside className={`fixed top-0 ${open? 'right-0' : '-right-full'} w-full max-w-md h-full bg-white shadow-2xl z-60 soft-trans`} style={{transition:'right .28s cubic-bezier(.2,.9,.2,1)'}}>
+          <div className="p-4 border-b flex items-center justify-between">
+            <div className="font-bold">سبد خرید</div>
+            <button onClick={onClose} className="p-2 rounded-full bg-zinc-100"><IconClose/></button>
+          </div>
+          <div className="p-4 h-[calc(100%-120px)] overflow-auto">
+            {cart.length === 0 ? <div className="text-zinc-500 p-6 text-center">سبد شما خالی است</div> :
+              cart.map(it => (
+                <div key={it.id} className="flex items-center gap-3 p-3 rounded-xl border mb-3">
+                  <img src={it.img} alt={it.name} className="h-16 w-20 object-cover rounded-lg"/>
+                  <div className="flex-1">
+                    <div className="flex items-center justify-between">
+                      <div className="font-bold">{it.name}</div>
+                      <div className="text-red-600 font-semibold">{formatPrice(it.price * it.qty)}</div>
+                    </div>
+                    <div className="mt-2 flex items-center gap-2">
+                      <button onClick={()=>dec(it.id)} className="px-2 py-1 rounded-lg border">-</button>
+                      <div className="px-3">{it.qty}</div>
+                      <button onClick={()=>inc(it.id)} className="px-2 py-1 rounded-lg border">+</button>
+                      <button onClick={()=>remove(it.id)} className="mr-auto text-xs text-zinc-500">حذف</button>
+                    </div>
+                  </div>
+                </div>
+              ))
+            }
+          </div>
+          <div className="p-4 border-t">
+            <div className="flex items-center justify-between mb-3">
+              <div className="text-sm text-zinc-500">جمع کل</div>
+              <div className="font-extrabold text-lg text-red-600">{formatPrice(total)}</div>
+            </div>
+            <div className="flex gap-2">
+              <button className="flex-1 bg-red-600 text-white py-3 rounded-full">ادامه سفارش</button>
+              <button onClick={()=>{ alert('پرداخت در مرحله بعد پیاده‌سازی می‌شود'); }} className="flex-1 border rounded-full py-3">پرداخت</button>
+            </div>
+          </div>
+        </aside>
+      );
+    }
+
+    function AboutSection() {
+      return (
+        <section id="about" className="mx-auto max-w-6xl px-4 py-12">
+          <div className="grid md:grid-cols-2 gap-8 items-center">
+            <div>
+              <h3 className="text-2xl font-extrabold mb-3">درباره کبابیکو</h3>
+              <p className="text-zinc-600 leading-7">از سال ۱۳۸۸ با عشق به آتش و احترام به مواد اولیه، در کبابیکو فقط از گوشت تازه و ادویه‌های اصیل استفاده می‌کنیم. کیفیت، سرعت و احترام به مشتری سه اصل ماست.</p>
+              <div className="mt-6 grid grid-cols-2 gap-3">
+                <div className="p-4 bg-white rounded-xl shadow text-sm">🔥 پخت روی زغال واقعی</div>
+                <div className="p-4 bg-white rounded-xl shadow text-sm">🧑‍🍳 سرآشپز حرفه‌ای</div>
+                <div className="p-4 bg-white rounded-xl shadow text-sm">🥇 مواد اولیه مرغوب</div>
+                <div className="p-4 bg-white rounded-xl shadow text-sm">🚚 ارسال سریع</div>
+              </div>
+            </div>
+            <div>
+              <img src="https://images.unsplash.com/photo-1544025162-d76694265947?q=80&w=1200&auto=format&fit=crop" alt="kitchen" className="rounded-2xl shadow-lg w-full h-80 object-cover"/>
+            </div>
+          </div>
+        </section>
+      );
+    }
+
+    function ContactSection() {
+      return (
+        <section id="contact" className="mx-auto max-w-6xl px-4 py-12">
+          <div className="grid md:grid-cols-2 gap-8">
+            <div className="bg-white p-6 rounded-2xl shadow">
+              <h4 className="text-xl font-bold mb-3">تماس با ما</h4>
+              <p className="text-zinc-600">📞 ۰۲۱-۱۲۳۴۵۶۷۸</p>
+              <p className="text-zinc-600">📍 تهران، خیابان نمونه، پلاک ۱۰</p>
+              <p className="text-zinc-600 mt-3">ساعات کاری: هر روز ۱۲:۰۰ - ۲۳:۰۰</p>
+              <form onSubmit={(e)=>{ e.preventDefault(); alert('پیام شما ثبت شد.'); e.target.reset(); }} className="mt-6 space-y-3">
+                <input required placeholder="نام" className="w-full border p-2 rounded-lg" />
+                <input type="email" placeholder="ایمیل" className="w-full border p-2 rounded-lg" />
+                <textarea placeholder="پیام" className="w-full border p-2 rounded-lg" rows="4"></textarea>
+                <button className="bg-kblack text-white w-full py-2 rounded-lg">ارسال پیام</button>
+              </form>
+            </div>
+            <div className="rounded-2xl overflow-hidden shadow">
+              <iframe className="w-full h-full min-h-[320px]" src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3238.012!2d51.389!3d35.6892!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x0%3A0x0!2z!5e0!3m2!1sen!2sir!4v1680000000000" loading="lazy" referrerPolicy="no-referrer-when-downgrade"></iframe>
+            </div>
+          </div>
+        </section>
+      );
+    }
+
+    function AdminPanel({ menu, setMenu }) {
+      const [loggedIn, setLoggedIn] = useState(false);
+      const [form, setForm] = useState({name:'', price:'', category:CATEGORIES[0], desc:'', img:''});
+      const [editing, setEditing] = useState(null);
+
+      useEffect(()=> {
+        // keep local copy in case admin changes menu
+        save('kababiko_menu', menu);
+      }, [menu]);
+
+      const submit = (e) => {
+        e.preventDefault();
+        if (!form.name || !form.price) { alert('نام و قیمت را وارد کنید'); return;}
+        if (editing) {
+          setMenu(prev => prev.map(it => it.id === editing ? {...it, ...form, price: Number(form.price)} : it));
+          setEditing(null);
+        } else {
+          const item = {...form, id: uid(), price: Number(form.price), featured: false};
+          setMenu(prev => [item, ...prev]);
+        }
+        setForm({name:'', price:'', category:CATEGORIES[0], desc:'', img:''});
+      };
+
+      const startEdit = (it) => {
+        setEditing(it.id);
+        setForm({name:it.name, price:String(it.price), category:it.category, desc:it.desc, img:it.img});
+        window.scrollTo({top:0, behavior:'smooth'});
+      };
+
+      const remove = (id) => { if(confirm('آیا حذف شود؟')) setMenu(prev => prev.filter(i=>i.id!==id)); }
+
+      if (!loggedIn) return (
+        <section className="mx-auto max-w-lg p-6">
+          <div className="bg-white p-6 rounded-2xl shadow text-center">
+            <h3 className="text-xl font-bold mb-3">ورود مدیر</h3>
+            <form onSubmit={(e)=>{ e.preventDefault(); const pw=e.target.password.value; if (pw==='kababiko@admin') setLoggedIn(true); else alert('رمز اشتباه است'); }}>
+              <input name="username" defaultValue="admin" className="w-full border p-2 rounded-lg mb-3" />
+              <input name="password" type="password" placeholder="رمز عبور" className="w-full border p-2 rounded-lg mb-3" />
+              <button className="bg-kblack text-white w-full py-2 rounded-lg">ورود</button>
+            </form>
+            <p className="mt-3 text-xs text-zinc-500">رمز پیش‌فرض: <span className="font-mono">kababiko@admin</span></p>
+          </div>
+        </section>
+      );
+
+      return (
+        <section className="mx-auto max-w-6xl px-4 py-12">
+          <div className="mb-6 flex items-center justify-between">
+            <h3 className="text-2xl font-extrabold">پنل مدیریت</h3>
+            <button onClick={()=>{ setLoggedIn(false);}} className="px-3 py-2 rounded-md border">خروج</button>
+          </div>
+
+          <div className="bg-white p-6 rounded-2xl shadow mb-8">
+            <form onSubmit={submit} className="grid md:grid-cols-3 gap-3">
+              <input value={form.name} onChange={(e)=>setForm({...form, name:e.target.value})} placeholder="نام غذا" className="border p-2 rounded-lg md:col-span-1" />
+              <input value={form.price} onChange={(e)=>setForm({...form, price:e.target.value})} placeholder="قیمت (ریال)" type="number" className="border p-2 rounded-lg md:col-span-1" />
+              <select value={form.category} onChange={(e)=>setForm({...form, category:e.target.value})} className="border p-2 rounded-lg md:col-span-1">
+                {CATEGORIES.map(c => <option key={c}>{c}</option>)}
+              </select>
+              <input value={form.img} onChange={(e)=>setForm({...form, img:e.target.value})} placeholder="لینک تصویر (URL)" className="border p-2 rounded-lg md:col-span-2" />
+              <input value={form.desc} onChange={(e)=>setForm({...form, desc:e.target.value})} placeholder="توضیح کوتاه" className="border p-2 rounded-lg md:col-span-1" />
+              <div className="md:col-span-3 flex gap-3">
+                <button className="bg-red-600 text-white px-4 py-2 rounded-full">{editing ? 'ذخیره تغییرات' : 'افزودن به منو'}</button>
+                {editing && <button type="button" onClick={()=>{ setEditing(null); setForm({name:'', price:'', category:CATEGORIES[0], desc:'', img:''}); }} className="border px-4 py-2 rounded-full">انصراف</button>}
+              </div>
+            </form>
+          </div>
+
+          <div className="grid md:grid-cols-3 gap-4">
+            {menu.map(it => (
+              <div key={it.id} className="bg-white rounded-2xl overflow-hidden shadow">
+                <div className="h-40 overflow-hidden">
+                  <img src={it.img} alt={it.name} className="w-full h-full object-cover" />
+                </div>
+                <div className="p-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h4 className="font-bold">{it.name}</h4>
+                      <div className="text-xs text-zinc-500">{it.category}</div>
+                    </div>
+                    <div className="text-red-600 font-bold">{formatPrice(it.price)}</div>
+                  </div>
+                  <p className="text-sm text-zinc-600 mt-2 line-clamp-2">{it.desc}</p>
+                  <div className="mt-4 flex gap-2">
+                    <button onClick={()=>startEdit(it)} className="flex-1 border rounded-full py-2">ویرایش</button>
+                    <button onClick={()=>remove(it.id)} className="flex-1 bg-red-50 text-red-600 rounded-full py-2">حذف</button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      );
+    }
+
+    /* ---------- Root App ---------- */
+    function App() {
+      // menu و cart از localStorage لود میشه
+      const [menu, setMenu] = useState(()=> load('kababiko_menu', DEFAULT_MENU));
+      const [cart, setCart] = useState(()=> load('kababiko_cart', []));
+      const [cartOpen, setCartOpen] = useState(false);
+
+      // حفظ در localStorage
+      useEffect(()=> save('kababiko_menu', menu), [menu]);
+      useEffect(()=> save('kababiko_cart', cart), [cart]);
+
+      // عملیات سبد خرید
+      const addToCart = (item) => {
+        setCart(prev => {
+          const found = prev.find(p => p.id === item.id);
+          if (found) return prev.map(p => p.id === item.id ? {...p, qty: p.qty+1} : p);
+          return [{...item, qty:1}, ...prev];
+        });
+        setCartOpen(true);
+      };
+      const inc = (id) => setCart(prev => prev.map(p => p.id===id ? {...p, qty:p.qty+1} : p));
+      const dec = (id) => setCart(prev => prev.flatMap(p => p.id===id ? (p.qty>1 ? [{...p, qty:p.qty-1}] : []) : [p]));
+      const remove = (id) => setCart(prev => prev.filter(p=>p.id!==id));
+
+      // صفحه (route ساده با هش)
+      const [route, setRoute] = useState(() => location.hash ? location.hash.replace('#','') : 'home');
+      useEffect(()=> {
+        const onHash = ()=> setRoute(location.hash ? location.hash.replace('#','') : 'home');
+        window.addEventListener('hashchange', onHash);
+        return ()=> window.removeEventListener('hashchange', onHash);
+      }, []);
+
+      // helper برای اسکرول به منو
+      const viewMenu = ()=> {
+        location.hash = 'menu';
+        setRoute('menu');
+        window.scrollTo({top: document.getElementById('menu')?.offsetTop - 80 || 400, behavior: 'smooth'});
+      };
+
+      return (
+        <div className="min-h-screen">
+          <Topbar onOpenCart={()=>setCartOpen(true)} cartCount={cart.reduce((s,i)=>s+i.qty,0)} />
+          <main className="pt-28">
+            <Hero slogans={['آبدار، داغ، وسوسه‌انگیز','زغال اصل، مزه اصل','هر لقمه یک خاطره']} onViewMenu={viewMenu} />
+            <Featured items={menu} onAdd={addToCart} />
+            <MenuGrid items={menu} onAdd={addToCart} />
+            <AboutSection />
+            <ContactSection />
+            {/* footer */}
+            <footer className="mt-8 bg-white border-t">
+              <div className="mx-auto max-w-6xl px-4 py-8 flex flex-col md:flex-row items-center justify-between gap-4">
+                <div>
+                  <div className="font-bold text-lg">Kababiko</div>
+                  <div className="text-xs text-zinc-500">کباب‌های آبدار، کیفیت ماندگار</div>
+                </div>
+                <div className="text-sm text-zinc-500">© {new Date().getFullYear()} Kababiko</div>
+              </div>
+            </footer>
+          </main>
+
+          {/* Drawer Cart */}
+          <DrawerCart open={cartOpen} onClose={()=>setCartOpen(false)} cart={cart} inc={inc} dec={dec} remove={remove} />
+
+          {/* Admin route */}
+          {route === 'admin' && <AdminPanel menu={menu} setMenu={setMenu} />}
+
+          {/* floating admin button (for convenience) */}
+          <a href="#admin" className="fixed left-6 bottom-6 md:left-12 md:bottom-12 z-40">
+            <div className="bg-white rounded-full p-3 shadow-lg border soft-trans hover:scale-[1.03]">پنل مدیریت</div>
+          </a>
+
+          {/* small helper to open cart on hash */}
+          {location.hash === '#cart' && !cartOpen && setTimeout(()=> setCartOpen(true), 200)}
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
